@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Collect reproducible ZIP workload measurements for WattOptima."
 readme = "README.md"
 requires-python = ">=3.11"
+dependencies = ["psutil>=5.9"]
 
 [project.scripts]
 wattoptima-benchmark = "wattoptima_collector.cli:main"

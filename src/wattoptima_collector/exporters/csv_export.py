@@ -5,9 +5,12 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from uuid import UUID
 
-from wattoptima_collector.schemas.attempt import Attempt
+from wattoptima_collector.schemas.attempt import Attempt, SystemProfile
 
-CSV_FIELDS = tuple(field.name for field in fields(Attempt))
+CSV_FIELDS = (
+    tuple(field.name for field in fields(Attempt) if field.name != "system")
+    + tuple(field.name for field in fields(SystemProfile))
+)
 
 
 def create_export(folder: Path, export_id: UUID) -> Path:
@@ -20,6 +23,7 @@ def create_export(folder: Path, export_id: UUID) -> Path:
 
 def append_attempt(path: Path, attempt: Attempt) -> None:
     row = asdict(attempt)
+    row.update(row.pop("system"))
     row["started_at_utc"] = attempt.started_at_utc.isoformat(timespec="milliseconds")
     with path.open("a", encoding="utf-8", newline="") as output:
         csv.DictWriter(output, CSV_FIELDS).writerow(row)
