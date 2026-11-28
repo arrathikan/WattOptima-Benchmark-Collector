@@ -176,6 +176,14 @@ ZIP uses DEFLATE level 6. Wall-clock time starts immediately before the archive 
 
 Run the tests on macOS or Linux with `.venv/bin/python -m unittest discover -s tests -v`. In Windows PowerShell use `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
 
+### Desktop app
+
+Launch with `.venv/bin/python -m wattoptima_collector.ui` on macOS or Linux, or `.\.venv\Scripts\python.exe -m wattoptima_collector.ui` in Windows PowerShell.
+
+If the window fails to open, replace `-m wattoptima_collector.ui` in the launch command with `-m tkinter` to check Tk support. On macOS, use the Python installer from [python.org](https://www.python.org/downloads/macos/) or install the Homebrew `python-tk@<version>` formula that matches your Python, then recreate the virtual environment with that interpreter. On Windows, enable **Tcl/Tk and IDLE** in the [python.org installer](https://www.python.org/downloads/windows/). On Debian or Ubuntu, install `python3-tk`. On Fedora, install `python3-tkinter`. Use an active desktop session on all platforms.
+
+Read the data and results location shown in the window, then select **Start Benchmark**. The window shows progress through nine runs and the exact CSV path. **Cancel** stops the active attempt and preserves earlier rows. **Open Results Folder** opens the folder where you can review and share the CSV manually.
+
 ## Related Project
 
 [**WattOptima**](https://github.com/arrathikan/WattOptima)
