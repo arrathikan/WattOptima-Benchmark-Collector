@@ -1,0 +1,1 @@
+"""Participant desktop application."""
