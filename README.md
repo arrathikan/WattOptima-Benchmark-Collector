@@ -25,6 +25,11 @@ The collected dataset will support machine learning model training, performance 
 - Analyze computational performance across different hardware configurations.
 - Support machine learning research and energy-aware computing.
 
+## Current Release Scope
+
+The collector currently runs a single ZIP compression benchmark on generated sample data.
+The other workloads below remain on the roadmap.
+
 ## Planned Features
 
 - Automatic hardware and operating system detection.
@@ -46,9 +51,9 @@ The collected dataset will support machine learning model training, performance 
 | K-Means Clustering | Clustering performance |
 | Matrix Multiplication | Numerical computation |
 | CSV Processing | Data processing performance |
-| File Compression | Computational and file processing performance |
+| File Compression (ZIP) | Computational and file processing performance |
 
-Each benchmark will execute multiple configurations and repetitions to ensure consistent and reproducible measurements.
+The ZIP CLI currently runs one 25,000,000-byte sample per invocation. Multiple configurations and repetitions are planned.
 
 ## System Workflow
 
@@ -155,7 +160,19 @@ git clone https://github.com/arrathikan/WattOptima-Benchmark-Collector.git
 cd WattOptima-Benchmark-Collector
 ```
 
-Installation and execution instructions will be added as the application development progresses.
+Use Python 3.11 or newer from the cloned repository. Create a virtual environment once.
+
+| Platform | Create environment | Install | Run one 25 MB benchmark |
+|---|---|---|---|
+| macOS | `python3 -m venv .venv` | `.venv/bin/python -m pip install .` | `.venv/bin/python -m wattoptima_collector` |
+| Windows (PowerShell) | `py -3 -m venv .venv` | `.\.venv\Scripts\python.exe -m pip install .` | `.\.venv\Scripts\python.exe -m wattoptima_collector` |
+| Linux | `python3 -m venv .venv` | `.venv/bin/python -m pip install .` | `.venv/bin/python -m wattoptima_collector` |
+
+Each run saves one CSV in `WattOptima-Benchmark-Results` in your home folder and prints its exact path. Use `--output-dir PATH` to choose another folder. Press Ctrl+C to cancel a run.
+
+ZIP uses DEFLATE level 6. Wall-clock time starts immediately before the archive is created and stops after it closes. The collector generates the sample first and checks the entire decompressed file against the input after timing.
+
+Run the tests on macOS or Linux with `.venv/bin/python -m unittest discover -s tests -v`. In Windows PowerShell use `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
 
 ## Related Project
 
