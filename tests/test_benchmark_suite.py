@@ -38,7 +38,7 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(observed, [(index, 9) for index in range(1, 10)])
         rows = read_rows(result.csv_path)
         self.assertEqual({row["status"] for row in rows}, {"succeeded"})
-        self.assertEqual({row["schema_version"] for row in rows}, {"2"})
+        self.assertEqual({row["schema_version"] for row in rows}, {"3"})
         self.assertEqual(len({row["run_id"] for row in rows}), 9)
         self.assertEqual(len({row["session_id"] for row in rows}), 1)
         self.assertEqual(len({row["device_id"] for row in rows}), 1)

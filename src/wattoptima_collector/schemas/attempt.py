@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
-from math import isfinite
+from math import isclose, isfinite
 from uuid import UUID
 
 from wattoptima_collector.benchmarks.zip_compression import (
@@ -14,7 +14,7 @@ from wattoptima_collector.benchmarks.zip_compression import (
     SEED,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class Status(StrEnum):
@@ -43,16 +43,53 @@ class SystemProfile:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Energy:
+    energy_joules: float | None = None
+    energy_status: str = "unavailable"
+    energy_reason: str | None = "not_requested"
+    measurement_source: str | None = None
+    measurement_scope: str | None = None
+    energy_batch_id: UUID | None = None
+    energy_batch_seconds: float | None = None
+    energy_batch_operations: int | None = None
+    energy_batch_joules: float | None = None
+
+    def __post_init__(self) -> None:
+        batch_values = (
+            self.energy_joules, self.energy_batch_id, self.energy_batch_seconds,
+            self.energy_batch_operations, self.energy_batch_joules,
+        )
+        if self.energy_status == "unavailable":
+            if not self.energy_reason or any(value is not None for value in batch_values):
+                raise ValueError("Unavailable energy requires a reason and empty measurements")
+            return
+
+        if self.energy_status != "batch_estimate" or self.energy_reason is not None:
+            raise ValueError("Invalid energy status")
+        if not self.measurement_source or not self.measurement_scope:
+            raise ValueError("Measured energy requires a source and a scope")
+        if self.energy_batch_id is None or self.energy_batch_id.version != 4:
+            raise ValueError("Batch energy requires a random batch ID")
+        if self.energy_batch_operations is None or self.energy_batch_operations < 2:
+            raise ValueError("Batch energy requires at least two completed operations")
+        for value in (self.energy_joules, self.energy_batch_joules, self.energy_batch_seconds):
+            if value is None or not isfinite(value) or value <= 0:
+                raise ValueError("Batch energy requires positive finite measurements")
+        if not isclose(self.energy_joules * self.energy_batch_operations, self.energy_batch_joules):
+            raise ValueError("Average energy must agree with batch energy and operation count")
+
+
+@dataclass(frozen=True, kw_only=True)
 class Attempt:
     schema_version: int = field(default=SCHEMA_VERSION, init=False)
-    benchmark_version: str = field(default=BENCHMARK_VERSION, init=False)
+    benchmark_version: str = BENCHMARK_VERSION
     run_id: UUID
     started_at_utc: datetime
-    sample_version: str = field(default=SAMPLE_VERSION, init=False)
-    seed: int = field(default=SEED, init=False)
+    sample_version: str = SAMPLE_VERSION
+    seed: int | None = SEED
     input_bytes: int
     compression_method: str = field(default=COMPRESSION_METHOD, init=False)
-    compression_level: int = field(default=COMPRESSION_LEVEL, init=False)
+    compression_level: int = COMPRESSION_LEVEL
     runtime_seconds: float | None
     output_bytes: int | None
     status: Status
@@ -60,6 +97,14 @@ class Attempt:
     repetition: int
     system: SystemProfile
     process_cpu_seconds: float | None
+    benchmark_group: str
+    input_id: str
+    input_type: str
+    input_sha256: str | None
+    power_source: str = "unknown"
+    power_mode: str = "unknown"
+    error: str | None = None
+    energy: Energy = field(default_factory=Energy)
 
     def __post_init__(self) -> None:
         if self.run_id.version != 4 or self.session_id.version != 4:
@@ -68,7 +113,15 @@ class Attempt:
             raise ValueError("An attempt requires a UTC timestamp and a positive repetition")
         if self.input_bytes <= 0 or not isinstance(self.status, Status):
             raise ValueError("An attempt requires a positive input size and a valid status")
+        if not self.input_id or self.compression_level not in {1, 6, 9}:
+            raise ValueError("An attempt requires an input ID and an allowed compression level")
+        if self.input_sha256 is not None and (
+            len(self.input_sha256) != 64 or any(c not in "0123456789abcdef" for c in self.input_sha256)
+        ):
+            raise ValueError("The input hash must be a SHA-256 digest")
         if self.status is Status.SUCCEEDED:
+            if not self.input_sha256 or self.error:
+                raise ValueError("A successful attempt requires an input hash and no error")
             if self.runtime_seconds is None or not isfinite(self.runtime_seconds) or self.runtime_seconds <= 0:
                 raise ValueError("A successful attempt requires a positive, finite runtime")
             if self.output_bytes is None or self.output_bytes <= 0:
@@ -80,3 +133,7 @@ class Attempt:
             self.runtime_seconds, self.output_bytes, self.process_cpu_seconds
         )):
             raise ValueError("An unsuccessful attempt must leave measurements empty")
+        if self.status is Status.FAILED and not self.error:
+            raise ValueError("A failed attempt requires an error description")
+        if self.status is not Status.SUCCEEDED and self.energy.energy_joules is not None:
+            raise ValueError("An unsuccessful attempt cannot have an energy measurement")

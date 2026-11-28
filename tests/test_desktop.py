@@ -77,7 +77,7 @@ class DesktopTests(unittest.TestCase):
                 continue_work.set()
             self.wait_until(lambda: not self.window.running)
 
-        self.assertEqual(self.window.status.get(), "Completed. 9 of 9 runs succeeded.")
+        self.assertEqual(self.window.status.get(), "Completed. 9 of 9 runs succeeded. 0 failed.")
         self.assertEqual(int(self.window.progress["value"]), 9)
         csv_path = Path(self.window.csv_location.get())
         self.assertEqual(list(self.output_dir.glob("*.csv")), [csv_path])
@@ -136,7 +136,7 @@ class DesktopTests(unittest.TestCase):
 
     def test_cancel_retains_earlier_rows(self):
         self.cancel_second_run(self.window.cancel_button.invoke)
-        self.assertEqual(self.window.status.get(), "Cancelled. 1 of 9 runs succeeded.")
+        self.assertEqual(self.window.status.get(), "Cancelled. 1 of 9 runs succeeded. 0 failed.")
         self.assertTrue(self.window.start_button.instate(["!disabled"]))
 
     def test_window_close_waits_for_cancellation_and_export(self):

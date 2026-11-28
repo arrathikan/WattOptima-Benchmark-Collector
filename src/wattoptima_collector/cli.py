@@ -1,4 +1,4 @@
-"""Command-line entry point for the ZIP benchmark and the nine-run suite."""
+"""Command-line entry point for local ZIP benchmark sessions."""
 
 import argparse
 import signal
@@ -7,7 +7,14 @@ from pathlib import Path
 from threading import Event
 
 from wattoptima_collector.benchmarks.zip_compression import DEFAULT_INPUT_BYTES
-from wattoptima_collector.core.runner import RunProgress, Workload, run_session, suite_plan
+from wattoptima_collector.core.runner import (
+    EnergyProgress,
+    Progress,
+    Workload,
+    full_session_plan,
+    run_session,
+    suite_plan,
+)
 from wattoptima_collector.paths import DEFAULT_RESULTS_DIR
 from wattoptima_collector.schemas.attempt import Status
 
@@ -19,10 +26,14 @@ def positive_int(value: str) -> int:
     return number
 
 
-def print_progress(progress: RunProgress) -> None:
+def print_progress(progress: Progress) -> None:
+    if isinstance(progress, EnergyProgress):
+        print(progress.message, flush=True)
+        return
     print(
         f"Run {progress.current} of {progress.total} "
-        f"({progress.workload.input_bytes:,} bytes, repetition {progress.workload.repetition})",
+        f"({progress.workload.label}, level {progress.workload.compression_level}, "
+        f"repetition {progress.workload.repetition})",
         flush=True,
     )
 
@@ -30,21 +41,30 @@ def print_progress(progress: RunProgress) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run a WattOptima ZIP benchmark.")
     scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--suite", action="store_true", help="run the nine participant workloads")
+    scope.add_argument("--suite", action="store_true", help="run the nine generated baselines")
+    scope.add_argument("--full-session", action="store_true", help="run the 36 participant tests")
     scope.add_argument(
         "--input-bytes", type=positive_int, default=DEFAULT_INPUT_BYTES,
         help=f"single-run sample size in bytes (default: {DEFAULT_INPUT_BYTES})",
     )
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_RESULTS_DIR,
                         help="folder for the local CSV (default: %(default)s)")
+    parser.add_argument("--no-energy", action="store_true",
+                        help="skip CPU energy batches in a full session")
     args = parser.parse_args(argv)
 
-    workloads = suite_plan() if args.suite else (Workload(args.input_bytes),)
+    if args.full_session:
+        workloads = full_session_plan()
+    elif args.suite:
+        workloads = suite_plan()
+    else:
+        workloads = (Workload(args.input_bytes),)
     cancel = Event()
     previous_handler = signal.signal(signal.SIGINT, lambda *_: cancel.set())
     try:
         result = run_session(
-            workloads, args.output_dir.expanduser().resolve(), cancel, on_progress=print_progress
+            workloads, args.output_dir.expanduser().resolve(), cancel,
+            on_progress=print_progress, measure_energy=args.full_session and not args.no_energy,
         )
     except OSError as exc:
         print(f"Could not save the benchmark session: {exc}", file=sys.stderr)
@@ -53,6 +73,7 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGINT, previous_handler)
 
     print(f"Benchmark {result.status} ({result.succeeded}/{result.planned_runs} succeeded).")
+    print(f"Failed: {result.failed}. Rows with CPU energy batch estimates: {result.energy_rows}.")
     print(f"CSV: {result.csv_path}")
     for attempt in result.attempts:
         if attempt.error:

@@ -11,26 +11,25 @@ WattOptima Benchmark Collector runs reproducible ZIP compression workloads and r
 
 ## For participants
 
-Use **Python 3.11 or newer with Tkinter**, Git, and a desktop session. A run needs about 315 MB of free space in the system temporary folder at the largest input size.
+Use **Python 3.11 or newer with Tkinter** and an active desktop session. Allow about 350 MB of free space in your system temporary folder. The app runs directly on your laptop using its bundled inputs.
 
-1. Clone the collector and open its folder.
-
-   ```bash
-   git clone https://github.com/arrathikan/WattOptima-Benchmark-Collector.git
-   cd WattOptima-Benchmark-Collector
-   ```
-
-2. Create an environment, install the collector, and launch the app using the commands for your operating system.
+1. Unzip the pilot package and open a terminal in the extracted folder that contains the wheel. Install and launch using the commands for your operating system.
 
    | Platform | Create environment | Install | Open the app |
    |---|---|---|---|
-   | macOS or Linux | `python3 -m venv .venv` | `.venv/bin/python -m pip install .` | `.venv/bin/python -m wattoptima_collector.ui` |
-   | Windows PowerShell | `py -3 -m venv .venv` | `.\.venv\Scripts\python.exe -m pip install .` | `.\.venv\Scripts\python.exe -m wattoptima_collector.ui` |
+   | macOS or Linux | `python3 -m venv .venv` | `.venv/bin/python -m pip install ./wattoptima_benchmark_collector-0.2.0-py3-none-any.whl` | `.venv/bin/python -m wattoptima_collector.ui` |
+   | Windows PowerShell | `py -3 -m venv .venv` | `.\.venv\Scripts\python.exe -m pip install .\wattoptima_benchmark_collector-0.2.0-py3-none-any.whl` | `.\.venv\Scripts\python.exe -m wattoptima_collector.ui` |
 
-3. Review the data summary in the window and select **Start Benchmark**. The app runs 25 MB, 100 MB, and 250 MB workloads three times each using generated data. **Cancel** stops the active run and keeps any rows already saved.
-4. When the window shows **Completed. 9 of 9 runs succeeded.**, select **Open Results Folder**. Open the exact CSV shown in the window and review its nine data rows. Share only that `wattoptima-<session_id>.csv` file manually. A cancelled or failed session is also saved locally. Start a fresh session if you need a complete file.
+2. Click **Run Benchmark** once. Watch progress through 36 tests, followed by CPU energy batches on Macs with a supported counter. Keep your power source and power mode steady during the session. **Cancel** keeps rows already saved.
+3. Wait for the completed count, then use **Open Results Folder**. Review and send the exact `wattoptima-<session_id>.csv` shown in the app. A completed session has 36 data rows, with a status and configuration for each attempted run.
 
-By default, results are in the **WattOptima-Benchmark-Results** folder in your home folder. Each session has a new filename.
+The default results folder is **WattOptima-Benchmark-Results** in your home folder. Each session creates a new CSV. Initial installation may download the `psutil` dependency. Once installed, the benchmark and export work locally with bundled files.
+
+### What to send your friends
+
+Send the pilot ZIP containing the Python wheel and this README. Ask each participant to send back the single CSV from their session.
+
+> Could you run one ZIP benchmark session on your laptop for my WattOptima project? Unzip the package, follow the “For participants” commands for your OS, and click **Run Benchmark** once. When it finishes, use **Open Results Folder** to review the CSV shown in the app, then send me that one file. The app uses built-in sample files and keeps the results on your laptop until you share them.
 
 ### If the desktop window does not open
 
@@ -42,23 +41,41 @@ Check Tkinter by running the launch command with `-m tkinter` in place of `-m wa
 
 ## CLI and tests
 
+For a source checkout, create the virtual environment using the same platform commands above and install with `.venv/bin/python -m pip install .` on macOS or Linux, or `.\.venv\Scripts\python.exe -m pip install .` in PowerShell.
+
 | Task | macOS or Linux | Windows PowerShell |
 |---|---|---|
 | Run one 25 MB benchmark | `.venv/bin/python -m wattoptima_collector` | `.\.venv\Scripts\python.exe -m wattoptima_collector` |
-| Run the nine-run suite | `.venv/bin/python -m wattoptima_collector --suite` | `.\.venv\Scripts\python.exe -m wattoptima_collector --suite` |
+| Run all 36 participant tests | `.venv/bin/python -m wattoptima_collector --full-session` | `.\.venv\Scripts\python.exe -m wattoptima_collector --full-session` |
+| Run the nine generated baselines | `.venv/bin/python -m wattoptima_collector --suite` | `.\.venv\Scripts\python.exe -m wattoptima_collector --suite` |
 | Run the automated tests | `.venv/bin/python -m unittest discover -s tests -v` | `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` |
 
-For the CLI, use Ctrl+C to cancel and `--output-dir PATH` to choose another local results folder. Use `--input-bytes N` for a custom single run, such as a tiny installation check. A single run also uses the session CSV format.
+For the CLI, use Ctrl+C to cancel and `--output-dir PATH` to choose another local results folder. Use `--input-bytes N` for a custom single run, such as a tiny installation check. A single run also uses the session CSV format. To skip the optional CPU energy batches in a full CLI session, add `--no-energy`.
 
 The display tests are opt-in. On a Mac with Tkinter and an active desktop, run `WATTOPTIMA_TEST_GUI=1 .venv/bin/python -m unittest discover -s tests -v`. Linux CI enables these tests under Xvfb.
 
 ## Benchmark and dataset
 
-A decimal megabyte is 1,000,000 bytes. The versioned sample recipe combines repeated text and SHAKE-256 bytes derived from a fixed seed. Each repetition at a given size uses identical input bytes. Each run streams that sample into a ZIP archive using DEFLATE level 6.
+The 36 result rows are collected sequentially in two groups.
 
-Wall time starts immediately before archive creation and stops after it closes. It includes the streaming reads and writes. The collector generates the sample first, then verifies every decompressed byte after timing and deletes the temporary sample and archive. The CSV is UTF-8 with one header and one row per attempted run. The collector appends each attempt before moving on.
+1. `size_baseline` runs 25,000,000, 100,000,000, and 250,000,000 bytes three times each, in that order. It uses the original `mixed-shake256-v1` recipe, seed `20260413`, and ZIP DEFLATE level 6.
+2. `file_level_comparison` runs one bundled synthetic TXT, CSV, and JPEG at levels 1, 6, and 9, three times at each level. Every installation uses the same exact bytes. Compare levels within each `input_id`. The results describe these three files.
 
-### CSV schema version 2
+Wall time starts immediately before archive creation and stops after it closes. It includes streaming reads and writes. Input preparation, progress updates, archive verification, SHA-256 computation, energy batches, and CSV writes occur outside that interval. The collector compares the decompressed archive with the input before accepting each result. It writes UTF-8 CSV and appends each attempt before moving on.
+
+### CPU energy
+
+At the start of a full session, the app checks whether the macOS kernel can report CPU energy attributed to its own process. Supported Apple Silicon Macs use `proc_pid_rusage(RUSAGE_INFO_V6)` with standard user permissions. The counter covers CPU work attributed to the collector process across its threads. The measurement scope is `collector_process_cpu`.
+
+After the 36 timing runs, the app measures one batch per successful configuration and observed power profile. It repeats identical compressions for at least one second and at least two completed operations. It reads the counter before and after the batch and converts the positive difference from nanojoules to joules. Each successful row for that configuration shares the average joules per operation and the batch ID. For energy analysis, count each distinct `energy_batch_id` once.
+
+The original per-run timings stay in the CSV. Unsupported systems, failed readings, cancelled batches, and power-profile changes leave energy fields empty and record a reason. Battery or AC source and available power mode are recorded per run. Windows built-in plans are labeled as plans. `unknown` indicates unavailable power metadata.
+
+[Apple XNU CPU energy accounting](https://github.com/apple-oss-distributions/xnu/blob/main/doc/observability/recount.md)
+
+### CSV schema version 3
+
+Version 3 keeps the version 2 column order and meanings at the start of each row, then appends the fields below.
 
 | Field | Meaning and unit | Dataset role |
 |---|---|---|
@@ -66,8 +83,8 @@ Wall time starts immediately before archive creation and stops after it closes. 
 | `benchmark_version` | ZIP workload version | Pre-run workload |
 | `run_id` | Random UUID for this attempt | Attempt identifier |
 | `started_at_utc` | ISO 8601 timestamp in UTC, millisecond precision | Attempt metadata |
-| `sample_version` | Generated input recipe version | Pre-run workload |
-| `seed` | Integer input recipe seed | Pre-run workload |
+| `sample_version` | Generated input recipe or bundled input set version | Pre-run workload |
+| `seed` | Integer generated sample seed, empty for bundled input | Pre-run workload |
 | `input_bytes` | Uncompressed sample size in bytes | Pre-run workload |
 | `compression_method` | ZIP compression method | Pre-run workload |
 | `compression_level` | Integer DEFLATE level | Pre-run workload |
@@ -85,8 +102,24 @@ Wall time starts immediately before archive creation and stops after it closes. 
 | `total_ram_bytes` | System-reported total RAM in bytes | Pre-run hardware |
 | `python_version` | Python runtime version | Pre-run software |
 | `zlib_runtime_version` | Loaded zlib library version | Pre-run software |
+| `benchmark_group` | `size_baseline` or `file_level_comparison` | Pre-run workload |
+| `input_id` | Stable ID for the recipe and size or the specific bundled file | Input identifier |
+| `input_type` | `generated`, `txt`, `csv`, or `jpg` | Pre-run workload |
+| `input_sha256` | SHA-256 of the verified input. Failed bundled runs retain the expected manifest digest | Input identifier |
+| `power_source` | `ac`, `battery`, or `unknown` | Pre-run system |
+| `power_mode` | OS-reported mode or plan when known | Pre-run system |
+| `error` | Path-free error category on failed attempts | Attempt outcome |
+| `energy_joules` | Mean CPU joules per completed compression in the batch | Batch estimate |
+| `energy_status` | `batch_estimate` or `unavailable` | Measurement metadata |
+| `energy_reason` | Reason for unavailable energy | Measurement metadata |
+| `measurement_source` | Energy counter identifier when detected | Measurement metadata |
+| `measurement_scope` | `collector_process_cpu` when the counter is detected | Measurement metadata |
+| `energy_batch_id` | UUID shared by rows using the same batch estimate | Batch identifier |
+| `energy_batch_seconds` | Elapsed batch duration in seconds | Batch observation |
+| `energy_batch_operations` | Number of completed compressions in that batch | Batch observation |
+| `energy_batch_joules` | Total CPU joules attributed to the batch | Batch observation |
 
-Use `runtime_seconds` from `succeeded` rows for runtime prediction. Workload settings, hardware, and system/software versions are available before a run. Process CPU time, output size, and any future observed memory usage are post-run observations. This release records total RAM and omits peak process memory and energy measurements. Unavailable values are empty. Failed and cancelled rows leave the timing and output fields empty.
+Use `runtime_seconds` from `succeeded` rows for runtime prediction. Workload settings, hardware, and system/software versions are available before a run. Process CPU time, output size, and any future observed memory usage are post-run observations. This release records total RAM and process CPU energy where supported. Peak process memory and whole-laptop energy are outside the measurement scope. Unavailable values are empty. Failed and cancelled rows leave the timing and output fields empty.
 
 ## Data privacy
 
@@ -94,21 +127,21 @@ Participation is voluntary. The collector generates its own input and keeps the 
 
 ## Pilot verification
 
-- **Automated CI** runs the installed package on Linux, macOS, and Windows. Both Linux jobs exercise the Tkinter controls on a virtual display.
-- **Native desktop checks** on macOS exercised Start, progress, duplicate-start protection, Cancel, closing during a run, completion, and Open Results Folder.
-- **Physical laptop checks** so far cover a Mac that produced complete nine-row CLI and desktop exports. The two-laptop participant pilot remains a separate check.
+- **Verified locally** on an Apple M3 Mac with Python 3.13 and native Tk. The CLI and desktop launched complete 36-row sessions using the local app package.
+- **Cross-platform verification for v0.2.0** still needs Windows and Linux machines. The existing CI matrix is configured to test macOS, Windows, and Linux.
 
-For the pilot, each person should install on their own laptop, complete the app suite, open the exported CSV, and confirm nine successful data rows. Check that both files have the same header, three repetitions at each size, one session ID per file, and different device IDs across laptops.
+For the pilot, ask each friend to complete one session and locate its CSV. Check for matching headers, 9 baseline rows, 27 file-level rows, one session ID per file, and a different device ID per laptop.
 
 ## Roadmap
 
 - [x] Reproducible ZIP compression, archive verification, and runtime measurement
-- [x] Nine-run ZIP suite, hardware detection, process CPU time, and validated local CSV export
+- [x] Nine generated baselines, 27 fixed-file comparisons, hardware detection, and one validated session CSV
 - [x] Desktop participation flow with progress, cancellation, and results access
 - [x] Cross-platform CI and participant instructions
 - [ ] Two-laptop pilot and participant data collection
 - [ ] Cross-platform standalone application packaging
-- [ ] Memory and supported energy measurements
+- [x] CPU energy batches on supported Apple Silicon Macs
+- [ ] Peak process memory and whole-device energy measurements
 - [ ] Dataset preparation and WattOptima integration
 
 Planned workloads include Random Forest training, XGBoost training, K-Means clustering, matrix multiplication, and CSV processing.

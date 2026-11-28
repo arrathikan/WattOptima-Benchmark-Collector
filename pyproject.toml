@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wattoptima-benchmark-collector"
-version = "0.1.0"
+version = "0.2.0"
 description = "Collect reproducible ZIP workload measurements for WattOptima."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,3 +16,6 @@ wattoptima-benchmark = "wattoptima_collector.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 namespaces = false
+
+[tool.setuptools.package-data]
+wattoptima_collector = ["fixtures/*.txt", "fixtures/*.csv", "fixtures/*.jpg"]

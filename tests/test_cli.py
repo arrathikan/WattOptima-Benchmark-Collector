@@ -69,7 +69,7 @@ class CliEndToEndTests(unittest.TestCase):
             reader = csv.DictReader(handle)
             self.assertEqual(tuple(reader.fieldnames), CSV_FIELDS)
             row, = reader
-        self.assertEqual(row["schema_version"], "2")
+        self.assertEqual(row["schema_version"], "3")
         self.assertEqual(row["input_bytes"], "135791")
         self.assertEqual(row["repetition"], "1")
         self.assertEqual(path.name, f"wattoptima-{row['session_id']}.csv")

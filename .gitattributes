@@ -1,0 +1,2 @@
+# Input hashes are part of the experiment, including the original line endings.
+src/wattoptima_collector/fixtures/* -text

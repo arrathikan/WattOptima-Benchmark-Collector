@@ -10,17 +10,17 @@ from threading import Event, Thread
 from tkinter import ttk
 
 from wattoptima_collector.core.runner import (
-    MB,
+    EnergyProgress,
     RunProgress,
     SessionResult,
     Workload,
     run_session,
-    suite_plan,
+    full_session_plan,
 )
 from wattoptima_collector.paths import DEFAULT_RESULTS_DIR, DEVICE_ID_PATH
 from wattoptima_collector.schemas.attempt import Status
 
-WorkerMessage = RunProgress | SessionResult | Exception
+WorkerMessage = EnergyProgress | RunProgress | SessionResult | Exception
 
 
 def run_in_worker(
@@ -28,12 +28,14 @@ def run_in_worker(
     output_dir: Path,
     device_id_path: Path,
     cancel: Event,
+    measure_energy: bool,
     messages: SimpleQueue[WorkerMessage],
 ) -> None:
     # Only the main thread reads or updates Tk widgets.
     try:
         result = run_session(
-            workloads, output_dir, cancel, on_progress=messages.put, device_id_path=device_id_path,
+            workloads, output_dir, cancel, on_progress=messages.put,
+            device_id_path=device_id_path, measure_energy=measure_energy,
         )
     except Exception as exc:
         messages.put(exc)
@@ -51,10 +53,6 @@ def open_folder(folder: Path) -> None:
         Thread(target=process.wait, daemon=True).start()
 
 
-def size_label(size: int) -> str:
-    return f"{size // MB} MB" if size % MB == 0 else f"{size:,} bytes"
-
-
 class BenchmarkWindow:
     def __init__(
         self,
@@ -67,7 +65,8 @@ class BenchmarkWindow:
         self.root = root
         self.output_dir = output_dir
         self.device_id_path = device_id_path
-        self.workloads = suite_plan() if workloads is None else workloads
+        self.measure_energy = workloads is None
+        self.workloads = full_session_plan() if workloads is None else workloads
         self.messages: SimpleQueue[WorkerMessage] = SimpleQueue()
         self.cancel_event = Event()
         self.running = False
@@ -86,20 +85,24 @@ class BenchmarkWindow:
         panel.columnconfigure(0, weight=1)
 
         ttk.Label(panel, text="ZIP compression benchmark", font="TkHeadingFont").grid(sticky="w")
-        sizes = dict.fromkeys(workload.input_bytes for workload in self.workloads)
-        sizes_text = ", ".join(size_label(size) for size in sizes)
+        description = f"{len(self.workloads)} runs on local sample data."
+        if self.measure_energy:
+            description = (
+                "36 runs on this laptop. The nine generated size tests run first, "
+                "followed by 27 level comparisons on bundled TXT, CSV, and JPEG samples."
+            )
         ttk.Label(
             panel,
-            text=f"{len(self.workloads)} runs on generated data. Sample sizes are {sizes_text}.",
+            text=description,
             wraplength=510,
         ).grid(sticky="w", pady=(6, 16))
         ttk.Label(panel, text="Data collected", font="TkHeadingFont").grid(sticky="w")
         ttk.Label(
             panel,
             text=(
-                "Run and device IDs, timestamps, sample settings, OS, CPU, total RAM, "
-                "Python and zlib versions, compression time, output size, and run status. "
-                "The CSV stays on this device until you share it."
+                "Run and device IDs, workload settings, hardware, power mode, compression time, "
+                "and output size. Supported Apple Silicon Macs also record CPU energy using "
+                "standard user permissions. Your CSV stays local until you share it."
             ),
             wraplength=510,
         ).grid(sticky="w", pady=(5, 16))
@@ -109,7 +112,7 @@ class BenchmarkWindow:
 
         actions = ttk.Frame(panel)
         actions.grid(sticky="w")
-        self.start_button = ttk.Button(actions, text="Start Benchmark", command=self.start)
+        self.start_button = ttk.Button(actions, text="Run Benchmark", command=self.start)
         self.start_button.grid(row=0, column=0, padx=(0, 8))
         self.cancel_button = ttk.Button(actions, text="Cancel", command=self.cancel, state="disabled")
         self.cancel_button.grid(row=0, column=1, padx=(0, 8))
@@ -140,7 +143,10 @@ class BenchmarkWindow:
         self.status.set("Preparing benchmark…")
         Thread(
             target=run_in_worker,
-            args=(self.workloads, self.output_dir, self.device_id_path, self.cancel_event, self.messages),
+            args=(
+                self.workloads, self.output_dir, self.device_id_path,
+                self.cancel_event, self.measure_energy, self.messages,
+            ),
         ).start()
         self.root.after(40, self.poll_messages)
 
@@ -177,8 +183,16 @@ class BenchmarkWindow:
                 if not self.cancel_event.is_set():
                     self.status.set(
                         f"Run {message.current} of {message.total} · "
-                        f"{size_label(message.workload.input_bytes)}, repetition {message.workload.repetition}"
+                        f"{message.workload.label} · level {message.workload.compression_level} · "
+                        f"repetition {message.workload.repetition}"
                     )
+            elif isinstance(message, EnergyProgress):
+                if message.collecting:
+                    self.progress["value"] = len(self.workloads)
+                    if not self.cancel_event.is_set():
+                        self.status.set(message.message)
+                else:
+                    self.detail.set(message.message)
             else:
                 self.finish(message)
 
@@ -202,7 +216,12 @@ class BenchmarkWindow:
             Status.CANCELLED: "Cancelled",
             Status.FAILED: "Finished with errors",
         }[result.status]
-        self.status.set(f"{summary}. {result.succeeded} of {result.planned_runs} runs succeeded.")
+        self.status.set(
+            f"{summary}. {result.succeeded} of {result.planned_runs} runs succeeded. "
+            f"{result.failed} failed."
+        )
         first_error = next((attempt.error for attempt in result.attempts if attempt.error), None)
-        if first_error:
-            self.detail.set(first_error)
+        details = [first_error] if first_error else []
+        if self.measure_energy:
+            details.append(f"CPU energy estimates on {result.energy_rows} of {result.succeeded} successful rows.")
+        self.detail.set(" ".join(details))

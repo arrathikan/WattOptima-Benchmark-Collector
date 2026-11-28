@@ -7,6 +7,8 @@ from threading import Event
 from time import perf_counter, process_time
 from zipfile import ZIP64_LIMIT, ZIP_DEFLATED, BadZipFile, ZipFile
 
+from wattoptima_collector.benchmarks.inputs import BundledInput
+
 SAMPLE_VERSION = "mixed-shake256-v1"
 SEED = 20260413
 BENCHMARK_VERSION = "zip-deflate-v1"
@@ -31,6 +33,7 @@ class ZipMeasurement:
     runtime_seconds: float
     output_bytes: int
     process_cpu_seconds: float
+    input_sha256: str
 
 
 def check_cancelled(cancel: Event) -> None:
@@ -55,8 +58,9 @@ def generate_sample(path: Path, input_bytes: int, cancel: Event) -> None:
                 sample.write(digest.digest(size - REPEAT_BYTES))
 
 
-def verify_archive(source: Path, archive: Path, cancel: Event) -> None:
-    """Read to EOF to verify ZIP integrity and compare every input byte."""
+def verify_archive(source: Path, archive: Path, cancel: Event) -> str:
+    """Verify every input byte and hash it outside the compression interval."""
+    digest = hashlib.sha256()
     with source.open("rb") as sample, ZipFile(archive) as compressed:
         if compressed.namelist() != [MEMBER_NAME]:
             raise BadZipFile("Unexpected archive members")
@@ -69,19 +73,18 @@ def verify_archive(source: Path, archive: Path, cancel: Event) -> None:
                 if member.read(IO_CHUNK_BYTES) != chunk:
                     raise BadZipFile("Archive contents differ from the generated sample")
                 if not chunk:
-                    return
+                    return digest.hexdigest()
+                digest.update(chunk)
 
 
-def benchmark(directory: Path, input_bytes: int, cancel: Event) -> ZipMeasurement:
-    source = directory / MEMBER_NAME
-    archive = directory / "sample.zip"
-    generate_sample(source, input_bytes, cancel)
-
+def compress_archive(
+    source: Path, archive: Path, input_bytes: int, level: int, cancel: Event
+) -> tuple[float, float]:
     with source.open("rb") as sample:
         check_cancelled(cancel)
         cpu_started = process_time()
         started = perf_counter()
-        with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=COMPRESSION_LEVEL) as compressed:
+        with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=level) as compressed:
             with compressed.open(MEMBER_NAME, "w", force_zip64=input_bytes >= ZIP64_LIMIT) as member:
                 while chunk := sample.read(IO_CHUNK_BYTES):
                     check_cancelled(cancel)
@@ -89,7 +92,34 @@ def benchmark(directory: Path, input_bytes: int, cancel: Event) -> ZipMeasuremen
         runtime_seconds = perf_counter() - started
         process_cpu_seconds = process_time() - cpu_started
 
-    verify_archive(source, archive, cancel)
+    return runtime_seconds, process_cpu_seconds
+
+
+def prepare_source(
+    directory: Path, input_bytes: int, cancel: Event, bundled_input: BundledInput | None = None
+) -> Path:
+    source = directory / MEMBER_NAME
+    if bundled_input is None:
+        generate_sample(source, input_bytes, cancel)
+    else:
+        bundled_input.copy_to(source)
+    return source
+
+
+def benchmark(
+    directory: Path,
+    input_bytes: int,
+    cancel: Event,
+    *,
+    bundled_input: BundledInput | None = None,
+    level: int = COMPRESSION_LEVEL,
+) -> ZipMeasurement:
+    source = prepare_source(directory, input_bytes, cancel, bundled_input)
+    archive = directory / "sample.zip"
+    runtime, cpu_seconds = compress_archive(source, archive, input_bytes, level, cancel)
+    digest = verify_archive(source, archive, cancel)
+    if bundled_input is not None and digest != bundled_input.sha256:
+        raise ValueError("Bundled input SHA-256 differs from its manifest")
     output_bytes = archive.stat().st_size
     check_cancelled(cancel)
-    return ZipMeasurement(runtime_seconds, output_bytes, process_cpu_seconds)
+    return ZipMeasurement(runtime, output_bytes, cpu_seconds, digest)
