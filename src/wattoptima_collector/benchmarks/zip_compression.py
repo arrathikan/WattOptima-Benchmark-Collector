@@ -4,7 +4,7 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
-from time import perf_counter
+from time import perf_counter, process_time
 from zipfile import ZIP64_LIMIT, ZIP_DEFLATED, BadZipFile, ZipFile
 
 SAMPLE_VERSION = "mixed-shake256-v1"
@@ -30,6 +30,7 @@ class BenchmarkCancelled(Exception):
 class ZipMeasurement:
     runtime_seconds: float
     output_bytes: int
+    process_cpu_seconds: float
 
 
 def check_cancelled(cancel: Event) -> None:
@@ -78,6 +79,7 @@ def benchmark(directory: Path, input_bytes: int, cancel: Event) -> ZipMeasuremen
 
     with source.open("rb") as sample:
         check_cancelled(cancel)
+        cpu_started = process_time()
         started = perf_counter()
         with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=COMPRESSION_LEVEL) as compressed:
             with compressed.open(MEMBER_NAME, "w", force_zip64=input_bytes >= ZIP64_LIMIT) as member:
@@ -85,8 +87,9 @@ def benchmark(directory: Path, input_bytes: int, cancel: Event) -> ZipMeasuremen
                     check_cancelled(cancel)
                     member.write(chunk)
         runtime_seconds = perf_counter() - started
+        process_cpu_seconds = process_time() - cpu_started
 
     verify_archive(source, archive, cancel)
     output_bytes = archive.stat().st_size
     check_cancelled(cancel)
-    return ZipMeasurement(runtime_seconds, output_bytes)
+    return ZipMeasurement(runtime_seconds, output_bytes, process_cpu_seconds)

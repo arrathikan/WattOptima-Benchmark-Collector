@@ -9,7 +9,8 @@ from uuid import uuid4
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from wattoptima_collector.benchmarks import zip_compression
-from wattoptima_collector.core.runner import run_attempt
+from wattoptima_collector.collectors.system import collect_system_profile
+from wattoptima_collector.core.runner import Workload, run_attempt
 from wattoptima_collector.exporters.csv_export import CSV_FIELDS, append_attempt, create_export
 from wattoptima_collector.schemas.attempt import Status
 
@@ -80,12 +81,13 @@ class ZipBenchmarkTests(unittest.TestCase):
                     cancel.set()
                     zip_compression.check_cancelled(cancel)
 
-                run_id = uuid4()
+                session_id = uuid4()
+                system = collect_system_profile(uuid4())
                 with patch("wattoptima_collector.core.runner.benchmark", interrupt):
-                    result = run_attempt(run_id, 100, self.cancel)
+                    result = run_attempt(session_id, Workload(100), system, self.cancel)
                 self.assertFalse(attempt_dir.exists())
                 self.assertEqual(result.attempt.status, status)
-                path = create_export(self.folder, run_id)
+                path = create_export(self.folder, session_id)
                 append_attempt(path, result.attempt)
                 with path.open(encoding="utf-8", newline="") as output:
                     reader = csv.DictReader(output)
@@ -94,6 +96,7 @@ class ZipBenchmarkTests(unittest.TestCase):
                 self.assertEqual(row["status"], status)
                 self.assertEqual(row["runtime_seconds"], "")
                 self.assertEqual(row["output_bytes"], "")
+                self.assertEqual(row["process_cpu_seconds"], "")
 
 
 if __name__ == "__main__":

@@ -1,17 +1,15 @@
-"""Command-line entry point for the ZIP benchmark."""
+"""Command-line entry point for the ZIP benchmark and the nine-run suite."""
 
 import argparse
+import signal
 import sys
 from pathlib import Path
 from threading import Event
-from uuid import uuid4
 
 from wattoptima_collector.benchmarks.zip_compression import DEFAULT_INPUT_BYTES
-from wattoptima_collector.core.runner import run_attempt
-from wattoptima_collector.exporters.csv_export import append_attempt, create_export
+from wattoptima_collector.core.runner import RunProgress, Workload, run_session, suite_plan
+from wattoptima_collector.paths import DEFAULT_RESULTS_DIR
 from wattoptima_collector.schemas.attempt import Status
-
-DEFAULT_RESULTS_DIR = Path.home() / "WattOptima-Benchmark-Results"
 
 
 def positive_int(value: str) -> int:
@@ -21,23 +19,46 @@ def positive_int(value: str) -> int:
     return number
 
 
+def print_progress(progress: RunProgress) -> None:
+    print(
+        f"Run {progress.current} of {progress.total} "
+        f"({progress.workload.input_bytes:,} bytes, repetition {progress.workload.repetition})",
+        flush=True,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run a WattOptima ZIP benchmark.")
-    parser.add_argument("--input-bytes", type=positive_int, default=DEFAULT_INPUT_BYTES,
-                        help=f"single-run sample size in bytes (default: {DEFAULT_INPUT_BYTES})")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--suite", action="store_true", help="run the nine participant workloads")
+    scope.add_argument(
+        "--input-bytes", type=positive_int, default=DEFAULT_INPUT_BYTES,
+        help=f"single-run sample size in bytes (default: {DEFAULT_INPUT_BYTES})",
+    )
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_RESULTS_DIR,
                         help="folder for the local CSV (default: %(default)s)")
     args = parser.parse_args(argv)
-    run_id = uuid4()
-    try:
-        path = create_export(args.output_dir.expanduser().resolve(), run_id)
-        result = run_attempt(run_id, args.input_bytes, Event())
-        append_attempt(path, result.attempt)
-    except OSError as exc:
-        print(f"Could not write the results CSV: {exc}", file=sys.stderr)
-        return 1
 
-    print(f"Benchmark {result.attempt.status}. CSV: {path}")
-    if result.error:
-        print(result.error, file=sys.stderr)
-    return {Status.SUCCEEDED: 0, Status.FAILED: 1, Status.CANCELLED: 130}[result.attempt.status]
+    workloads = suite_plan() if args.suite else (Workload(args.input_bytes),)
+    cancel = Event()
+    previous_handler = signal.signal(signal.SIGINT, lambda *_: cancel.set())
+    try:
+        result = run_session(
+            workloads, args.output_dir.expanduser().resolve(), cancel, on_progress=print_progress
+        )
+    except OSError as exc:
+        print(f"Could not save the benchmark session: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        signal.signal(signal.SIGINT, previous_handler)
+
+    print(f"Benchmark {result.status} ({result.succeeded}/{result.planned_runs} succeeded).")
+    print(f"CSV: {result.csv_path}")
+    for attempt in result.attempts:
+        if attempt.error:
+            print(
+                f"{attempt.attempt.input_bytes:,} bytes, repetition {attempt.attempt.repetition}: "
+                f"{attempt.error}",
+                file=sys.stderr,
+            )
+    return {Status.SUCCEEDED: 0, Status.FAILED: 1, Status.CANCELLED: 130}[result.status]

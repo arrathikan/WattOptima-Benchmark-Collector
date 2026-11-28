@@ -27,7 +27,7 @@ The collected dataset will support machine learning model training, performance 
 
 ## Current Release Scope
 
-The collector currently runs a single ZIP compression benchmark on generated sample data.
+The collector runs ZIP compression on generated sample data. The participant suite runs 25 MB, 100 MB, and 250 MB three times each in that order.
 The other workloads below remain on the roadmap.
 
 ## Planned Features
@@ -53,7 +53,7 @@ The other workloads below remain on the roadmap.
 | CSV Processing | Data processing performance |
 | File Compression (ZIP) | Computational and file processing performance |
 
-The ZIP CLI currently runs one 25,000,000-byte sample per invocation. Multiple configurations and repetitions are planned.
+The ZIP suite uses decimal megabytes, with 1 MB equal to 1,000,000 bytes. Each repetition at a given size uses identical input bytes.
 
 ## System Workflow
 
@@ -168,9 +168,11 @@ Use Python 3.11 or newer from the cloned repository. Create a virtual environmen
 | Windows (PowerShell) | `py -3 -m venv .venv` | `.\.venv\Scripts\python.exe -m pip install .` | `.\.venv\Scripts\python.exe -m wattoptima_collector` |
 | Linux | `python3 -m venv .venv` | `.venv/bin/python -m pip install .` | `.venv/bin/python -m wattoptima_collector` |
 
-Each run saves one CSV in `WattOptima-Benchmark-Results` in your home folder and prints its exact path. Use `--output-dir PATH` to choose another folder. Press Ctrl+C to cancel a run.
+Add `--suite` to the single-run command to run all nine attempts. The CLI prints progress for each attempt. A session saves one CSV in `WattOptima-Benchmark-Results` in your home folder and prints its exact path. Use `--output-dir PATH` to choose another folder. Press Ctrl+C to cancel the active attempt. Earlier rows stay in the CSV, and unsuccessful attempts leave timing and output fields empty. Each session uses a new filename.
 
-ZIP uses DEFLATE level 6. Wall-clock time starts immediately before the archive is created and stops after it closes. The collector generates the sample first and checks the entire decompressed file against the input after timing.
+Each attempt includes system information and a random device ID stored on the device for reuse in later sessions. The collector keeps exports local and collects no usernames, hostnames, serial numbers, personal paths, or command arguments.
+
+ZIP uses DEFLATE level 6. Wall-clock time starts immediately before the archive is created and stops after it closes. The collector generates the sample first and checks the entire decompressed file against the input after timing. Process CPU time covers the same compression interval and measures the whole collector process. Total RAM is a hardware specification. Peak process memory and energy are outside the current measurement scope.
 
 Run the tests on macOS or Linux with `.venv/bin/python -m unittest discover -s tests -v`. In Windows PowerShell use `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
 
