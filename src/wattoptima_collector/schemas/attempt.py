@@ -6,6 +6,7 @@ from enum import StrEnum
 from math import isclose, isfinite
 from uuid import UUID
 
+from wattoptima_collector import __version__
 from wattoptima_collector.benchmarks.zip_compression import (
     BENCHMARK_VERSION,
     COMPRESSION_LEVEL,
@@ -14,7 +15,7 @@ from wattoptima_collector.benchmarks.zip_compression import (
     SEED,
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class Status(StrEnum):
@@ -33,11 +34,17 @@ class SystemProfile:
     total_ram_bytes: int | None
     python_version: str
     zlib_runtime_version: str
+    os_release: str | None = None
+    os_version: str | None = None
+    native_cpu_architecture: str | None = None
+    cpu_manufacturer: str | None = None
+    physical_core_count: int | None = None
+    hardware_unavailable: dict[str, str] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         if self.device_id.version != 4:
             raise ValueError("A device ID must be a random UUID")
-        for number in (self.logical_core_count, self.total_ram_bytes):
+        for number in (self.logical_core_count, self.physical_core_count, self.total_ram_bytes):
             if number is not None and number <= 0:
                 raise ValueError("Core count and total RAM must be positive when available")
 
@@ -105,8 +112,25 @@ class Attempt:
     power_mode: str = "unknown"
     error: str | None = None
     energy: Energy = field(default_factory=Energy)
+    collector_version: str = field(default=__version__, init=False)
+    cpu_utilization_percent: float | None = None
+    cpu_temperature_celsius: float | None = None
+    cpu_temperature_source: str | None = None
+    battery_percent: float | None = None
+    battery_status: str | None = None
+    plugged_in: bool | None = None
+    hardware_unavailable_reasons: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        for value in (self.cpu_utilization_percent, self.battery_percent):
+            if value is not None and (not isfinite(value) or not 0 <= value <= 100):
+                raise ValueError("Hardware percentages must be finite and between 0 and 100")
+        if self.cpu_temperature_celsius is not None and not isfinite(self.cpu_temperature_celsius):
+            raise ValueError("CPU temperature must be finite when reported")
+        if (self.cpu_temperature_celsius is None) != (self.cpu_temperature_source is None):
+            raise ValueError("CPU temperature must include its source")
+        if self.plugged_in is not None and not isinstance(self.plugged_in, bool):
+            raise ValueError("Plugged-in status must be boolean when reported")
         if self.run_id.version != 4 or self.session_id.version != 4:
             raise ValueError("An attempt requires random run and session IDs")
         if self.started_at_utc.utcoffset() != timedelta(0) or self.repetition <= 0:

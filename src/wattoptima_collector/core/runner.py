@@ -34,7 +34,7 @@ from wattoptima_collector.collectors.energy import (
     measure_batch,
 )
 from wattoptima_collector.collectors.power import PowerProfile, read_power_profile
-from wattoptima_collector.collectors.system import collect_system_profile
+from wattoptima_collector.collectors.system import RunTelemetry, collect_system_profile, read_run_telemetry
 from wattoptima_collector.exporters.csv_export import append_attempt, create_export, replace_attempts
 from wattoptima_collector.paths import DEVICE_ID_PATH
 from wattoptima_collector.privacy.device_id import load_device_id
@@ -163,8 +163,11 @@ def run_attempt(
     *,
     power: PowerProfile = PowerProfile(),
     energy_support: EnergySupport = EnergySupport(None, "not_requested"),
+    telemetry: RunTelemetry | None = None,
 ) -> AttemptResult:
     file = workload.bundled_input
+    if telemetry is None:
+        telemetry = read_run_telemetry(system.os)
     metadata = dict(
         run_id=uuid4(),
         started_at_utc=datetime.now(UTC),
@@ -181,6 +184,13 @@ def run_attempt(
         compression_level=workload.compression_level,
         power_source=power.source,
         power_mode=power.mode,
+        battery_percent=power.battery_percent,
+        battery_status=power.battery_status,
+        plugged_in=power.plugged_in,
+        cpu_utilization_percent=telemetry.cpu_utilization_percent,
+        cpu_temperature_celsius=telemetry.cpu_temperature_celsius,
+        cpu_temperature_source=telemetry.cpu_temperature_source,
+        hardware_unavailable_reasons={**power.missing_reasons(), **telemetry.unavailable},
     )
     try:
         with TemporaryDirectory(prefix="wattoptima-") as directory:
@@ -222,7 +232,7 @@ def run_attempt(
 
 def collect_batches(
     attempts: list[AttemptResult],
-    batches: dict[tuple[Workload, PowerProfile], list[int]],
+    batches: dict[tuple[Workload, tuple[str, str]], list[int]],
     energy_support: EnergySupport,
     csv_path: Path,
     cancel: Event,
@@ -249,13 +259,13 @@ def collect_batches(
                     with source.open("rb") as sample:
                         if file_digest(sample, "sha256").hexdigest() != workload.bundled_input.sha256:
                             raise EnergyUnavailable("input_mismatch")
-                if read_power_profile() != power:
+                if read_power_profile().configuration != power:
                     raise EnergyUnavailable("power_configuration_changed")
                 energy = measure_batch(
-                    reader, source, Path(directory) / "sample.zip",
+                    energy_support, source, Path(directory) / "sample.zip",
                     workload.input_bytes, workload.compression_level, cancel,
                 )
-                if read_power_profile() != power:
+                if read_power_profile().configuration != power:
                     raise EnergyUnavailable("power_configuration_changed")
         except (BenchmarkCancelled, KeyboardInterrupt):
             cancel.set()
@@ -288,7 +298,7 @@ def run_session(
     support = detect_energy_support() if measure_energy else EnergySupport(None, "not_requested")
     if measure_energy and on_progress is not None:
         message = (
-            "CPU energy counter available with standard user permissions."
+            f"Energy counter available ({support.scope}) with current permissions."
             if support.read_nj is not None
             else f"CPU energy unavailable ({support.reason}). Compression tests will continue."
         )
@@ -296,7 +306,7 @@ def run_session(
 
     csv_path = create_export(output_dir, session_id)
     attempts: list[AttemptResult] = []
-    batches: dict[tuple[Workload, PowerProfile], list[int]] = {}
+    batches: dict[tuple[Workload, tuple[str, str]], list[int]] = {}
     for current, workload in enumerate(workloads, start=1):
         if cancel.is_set():
             break
@@ -309,7 +319,7 @@ def run_session(
         if result.attempt.status is Status.CANCELLED:
             break
         if support.read_nj is not None and result.attempt.status is Status.SUCCEEDED:
-            key = (replace(workload, repetition=1), power)
+            key = (replace(workload, repetition=1), power.configuration)
             batches.setdefault(key, []).append(len(attempts) - 1)
 
     energy_cancelled = collect_batches(attempts, batches, support, csv_path, cancel, on_progress)
