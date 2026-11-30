@@ -13,18 +13,18 @@ Verification refers to the collector's benchmark and export paths on the listed 
 
 | OS | Architecture | Hardware Detection | Benchmark Execution | Energy Measurement | CSV Generation | Verification Status |
 |---|---|---|---|---|---|---|
-| macOS on Apple M3 | arm64 | Native OS, CPU, RAM and battery probes | Native CLI and desktop | Process CPU counter | Schema v4 | Verified on real hardware |
-| macOS on other Apple Silicon models | arm64 | Same capability probes | macOS arm64 runner configured | Process CPU counter if readable | Schema v4 | Not yet verified on those physical models |
-| macOS on Intel | x86_64 | Intel runner configured | Full CLI smoke in CI matrix | Explicit unavailable | Schema v4 | Not yet verified on physical hardware |
-| Windows Server hosted runner | x86_64 | Native OS and Win32 probes | Full CLI smoke in CI matrix | Explicit unavailable | Schema v4 | Not yet verified on physical hardware |
-| Windows 10 | x86_64 Intel or AMD | Win32 battery and architecture probes plus power plan | Same CLI entry point | Explicit unavailable | Schema v4 | Verified using mocked tests for relevant platform adapters |
-| Windows 11 on Intel or AMD | x86_64 | Win32 battery and architecture probes plus power plan | Same CLI entry point | Explicit unavailable | Schema v4 | Not yet verified on a physical Windows 11 PC |
-| Windows 11 | arm64 | Native ARM runner configured | Full CLI smoke in CI matrix | Explicit unavailable | Schema v4 | Not yet verified on physical hardware |
-| Ubuntu | x86_64 | OS release, CPU, RAM and available Linux sensors | Full CLI smoke in CI matrix | RAPL adapter and fallback tested with mocks | Schema v4 | Not yet verified on physical hardware |
-| Ubuntu | arm64 | Native ARM runner configured | Full CLI smoke in CI matrix | RAPL if the kernel exposes a supported package counter | Schema v4 | Not yet verified on physical hardware |
-| Debian and Fedora | x86_64 and arm64 | OS release and Linux probes | Same CLI entry point | Readable RAPL package counter where exposed | Schema v4 | Partially supported by shared Linux code. Distro and physical execution remain to be verified |
+| macOS on Apple M3 | arm64 | OS, CPU, core counts, RAM, battery and CPU utilization sampled | Native 36-run CLI plus desktop tests | 12 measured process CPU batches per session | 36 valid schema v4 rows | Verified on real hardware |
+| macOS 15 hosted | arm64 | Native OS and architecture reported | 36-run CLI | Counter did not advance in CI | 36 valid schema v4 rows | Verified in CI |
+| Other physical Apple Silicon models | arm64 | Same capability probes | Same CLI workflow | Process CPU counter if readable | Schema v4 | Not yet verified |
+| macOS 15 on Intel hosted | x86_64 | Native OS and architecture reported | 36-run CLI | Explicit unavailable | 36 valid schema v4 rows | Verified in CI |
+| Windows Server hosted | x86_64 | Native OS and Win32 probes | 36-run CLI | Explicit unavailable | 36 valid schema v4 rows | Verified in CI |
+| Windows 10 and Windows 11 PCs on Intel or AMD | x86_64 | Relevant Win32 architecture, battery and OS version cases | Same CLI workflow | Explicit unavailable | Schema v4 | Verified using mocked tests |
+| Windows 11 hosted | arm64 | Native OS and architecture reported | 36-run CLI | Explicit unavailable | 36 valid schema v4 rows | Verified in CI |
+| Ubuntu 24.04 | x86_64 | OS, architecture, cores and RAM reported | 36-run CLI on Python 3.11 and 3.13 | Counter unavailable in CI. RAPL adapter tested with mocks | 36 valid schema v4 rows | Verified in CI |
+| Ubuntu 24.04 | arm64 | OS, architecture, cores and RAM reported | 36-run CLI | Counter unavailable in CI | 36 valid schema v4 rows | Verified in CI |
+| Debian and Fedora | x86_64 and arm64 | Shared Linux probes | Same CLI workflow | Readable RAPL counters where exposed | Schema v4 | Partially supported |
 
-The GitHub workflow selects native interpreters for the configured architectures, installs the package, checks dependencies, runs the test suite, and verifies the full 36-row export. A hosted run verifies the runner's OS and architecture, with physical laptop hardware and sensor coverage tracked separately.
+The seven CI jobs on the audited implementation each installed the package, checked dependencies, ran the test suite, and validated the full 36-row export, including the original baseline input hashes. Each hosted run exercised the explicit energy-unavailable path. The Windows desktop and physical Intel Mac, Windows, Debian, Fedora, and Linux RAPL readings remain unverified. [Native CI evidence](https://github.com/arrathikan/WattOptima-Benchmark-Collector/actions/runs/46480934382)
 
 ## Energy and hardware scope
 
@@ -34,6 +34,23 @@ The GitHub workflow selects native interpreters for the configured architectures
 - **CPU temperature.** Where Linux reports supported sensors, the value is the highest reading among supported package or die sensors and includes the sensor family. Battery or platform sensors can be missing on desktops and VMs. macOS and Windows CPU temperature are currently unavailable through this collector.
 - **CPU utilization.** System-wide busy percentage is sampled for 100 ms outside each timed workload. The reported percentage describes the system at that point in the session. Windows power plan labels represent known system plans, while macOS and Linux report their available mode or profile.
 - **Energy batches.** Joules per compression equal the positive counter delta in joules divided by the completed operation count. Three rows can reference the same batch. Use one observation per `energy_batch_id`. Analyze process CPU and CPU package labels separately.
+
+## Schema v4 additions
+
+| Column | CSV value |
+|---|---|
+| `collector_version` | Package version string |
+| `os_release`, `os_version` | Distribution or OS release and version strings |
+| `native_cpu_architecture`, `cpu_manufacturer` | OS-reported hardware strings |
+| `physical_core_count` | Positive integer count |
+| `cpu_utilization_percent` | System-wide pre-run busy percentage, 0 to 100 |
+| `cpu_temperature_celsius`, `cpu_temperature_source` | Finite degrees Celsius and the sensor family |
+| `battery_percent` | Battery charge percentage, 0 to 100 |
+| `battery_status` | Reported charging state or `no_battery` when the OS reports it |
+| `plugged_in` | `true`, `false`, or blank |
+| `hardware_unavailable_reasons` | JSON object mapping field names to reasons |
+
+Optional fields are blank when unavailable, with `unknown` retained for the existing power source and mode columns. A true zero percentage remains a valid observation.
 
 ## Validating and combining participant exports
 
