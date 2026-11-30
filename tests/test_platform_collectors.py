@@ -1,7 +1,7 @@
 import csv
 import json
 from types import SimpleNamespace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from threading import Event
 from unittest import TestCase
@@ -137,25 +137,39 @@ class EnergyAdapterTests(TestCase):
         self.assertIsNone(fallback.energy_joules)
 
     def test_powercap_selects_package_domains_and_reads_microjoules(self):
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            for zone, label, value in (
-                ("intel-rapl:0", "package-0", 7000),
-                ("intel-rapl:1", "package-1", 19000),
-                ("intel-rapl:0:0", "core", 3500),
-                ("intel-rapl:2", "psys", 30000),
-                ("intel-rapl-mmio:0", "package-0", 7001),
-            ):
-                folder = root / zone
-                folder.mkdir()
-                (folder / "name").write_text(label, encoding="ascii")
-                (folder / "max_energy_range_uj").write_text("200000", encoding="ascii")
-                (folder / "energy_uj").write_text(str(value), encoding="ascii")
-            read, reason = rapl.detect(root)
-            self.assertEqual(reason, "batch_not_completed")
-            self.assertEqual(read(), (7_000_000, 19_000_000))
-            with patch.object(rapl, "package_counter", side_effect=PermissionError):
-                self.assertEqual(rapl.detect(root), (None, "counter_permission_denied"))
+        # Keep Linux sysfs names in memory so this test also runs on Windows.
+        class FakeSysfs(PurePosixPath):
+            def iterdir(self):
+                return iter(zone for zone in zones if zone.parent == self)
+
+            def glob(self, pattern):
+                return (zone for zone in self.iterdir() if zone.match(pattern))
+
+            def resolve(self):
+                return self
+
+            def read_text(self, encoding):
+                return contents[self]
+
+        root = FakeSysfs("/sys/class/powercap")
+        contents = {}
+        zones = []
+        for name, label, value in (
+            ("intel-rapl:0", "package-0", 7000),
+            ("intel-rapl:1", "package-1", 19000),
+            ("intel-rapl:0:0", "core", 3500),
+            ("intel-rapl:2", "psys", 30000),
+            ("intel-rapl-mmio:0", "package-0", 7001),
+        ):
+            zone = root / name
+            zones.append(zone)
+            contents.update({zone / "name": label, zone / "max_energy_range_uj": "200000",
+                             zone / "energy_uj": str(value)})
+        read, reason = rapl.detect(root)
+        self.assertEqual(reason, "batch_not_completed")
+        self.assertEqual(read(), (7_000_000, 19_000_000))
+        with patch.object(rapl, "package_counter", side_effect=PermissionError):
+            self.assertEqual(rapl.detect(root), (None, "counter_permission_denied"))
 
     def test_rapl_batch_math_and_wrap_rejection(self):
         with TemporaryDirectory() as temporary, patch.object(energy, "MIN_BATCH_SECONDS", 0):
