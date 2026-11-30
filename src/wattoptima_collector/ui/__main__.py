@@ -14,7 +14,13 @@ def main() -> int:
         )
         return 1
 
-    from wattoptima_collector.ui.desktop import BenchmarkWindow
+    try:
+        from wattoptima_collector.ui.desktop import BenchmarkWindow
+    except ModuleNotFoundError as exc:
+        if exc.name != "psutil":
+            raise
+        print("The collector requires psutil. Reinstall it with 'python -m pip install .'.", file=sys.stderr)
+        return 1
 
     try:
         root = tk.Tk()

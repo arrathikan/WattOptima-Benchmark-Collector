@@ -105,13 +105,14 @@ class FullSessionTests(TestCase):
         with patch.object(energy, "MIN_BATCH_SECONDS", 0):
             readings = iter((10, 2_000_000_010))
             measured = measure_batch(
-                readings.__next__, source, archive, source.stat().st_size, 9, Event(),
+                EnergySupport(readings.__next__, "test", energy.ENERGY_SOURCE, energy.ENERGY_SCOPE),
+                source, archive, source.stat().st_size, 9, Event(),
             )
             self.assertEqual(measured.energy_batch_operations, 2)
             self.assertEqual(measured.energy_batch_joules, 2.0)
             self.assertEqual(measured.energy_joules, 1.0)
             with self.assertRaisesRegex(energy.EnergyUnavailable, "counter_did_not_advance"):
-                measure_batch(lambda: 42, source, archive, source.stat().st_size, 9, Event())
+                measure_batch(EnergySupport(lambda: 42, "test"), source, archive, source.stat().st_size, 9, Event())
 
     def test_individual_failure_keeps_configuration_and_redacts_paths(self):
         plan = (Workload(1000), Workload(2000))

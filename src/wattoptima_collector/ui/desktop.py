@@ -101,8 +101,8 @@ class BenchmarkWindow:
             panel,
             text=(
                 "Run and device IDs, workload settings, hardware, power mode, compression time, "
-                "and output size. Supported Apple Silicon Macs also record CPU energy using "
-                "standard user permissions. Your CSV stays local until you share it."
+                "and output size. Supported Apple Silicon and Linux devices can also record scoped energy. "
+                "Your CSV stays local until you share it."
             ),
             wraplength=510,
         ).grid(sticky="w", pady=(5, 16))
@@ -223,5 +223,5 @@ class BenchmarkWindow:
         first_error = next((attempt.error for attempt in result.attempts if attempt.error), None)
         details = [first_error] if first_error else []
         if self.measure_energy:
-            details.append(f"CPU energy estimates on {result.energy_rows} of {result.succeeded} successful rows.")
+            details.append(f"Energy estimates on {result.energy_rows} of {result.succeeded} successful rows.")
         self.detail.set(" ".join(details))

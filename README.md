@@ -11,48 +11,41 @@ WattOptima Benchmark Collector runs reproducible ZIP compression workloads and r
 
 ## For participants
 
-Use **Python 3.11 or newer with Tkinter** and an active desktop session. Allow about 350 MB of free space in your system temporary folder. The app runs directly on your laptop using its bundled inputs.
+Use **CPython 3.11 or newer**. Python 3.13 was used for the platform audit. Allow about 350 MB of space in the local temporary folder. Download or clone this repository and open a terminal in the folder containing `pyproject.toml`.
 
-1. Unzip the pilot package and open a terminal in the extracted folder that contains the wheel. Install and launch using the commands for your operating system.
+### macOS and Linux
 
-   | Platform | Create environment | Install | Open the app |
-   |---|---|---|---|
-   | macOS or Linux | `python3 -m venv .venv` | `.venv/bin/python -m pip install ./wattoptima_benchmark_collector-0.2.0-py3-none-any.whl` | `.venv/bin/python -m wattoptima_collector.ui` |
-   | Windows PowerShell | `py -3 -m venv .venv` | `.\.venv\Scripts\python.exe -m pip install .\wattoptima_benchmark_collector-0.2.0-py3-none-any.whl` | `.\.venv\Scripts\python.exe -m wattoptima_collector.ui` |
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/python -m wattoptima_collector --full-session
+```
 
-2. Click **Run Benchmark** once. Watch progress through 36 tests, followed by CPU energy batches on Macs with a supported counter. Keep your power source and power mode steady during the session. **Cancel** keeps rows already saved.
-3. Wait for the completed count, then use **Open Results Folder**. Review and send the exact `wattoptima-<session_id>.csv` shown in the app. A completed session has 36 data rows, with a status and configuration for each attempted run.
+On Apple Silicon, select a native ARM64 Python installation for the process CPU energy counter. On Ubuntu or Debian, install `python3-venv` if the environment command is unavailable. On Fedora, install the distro's Python and pip packages. The package installs `psutil` and includes all benchmark fixtures.
 
-The default results folder is **WattOptima-Benchmark-Results** in your home folder. Each session creates a new CSV. Initial installation may download the `psutil` dependency. Once installed, the benchmark and export work locally with bundled files.
+### Windows PowerShell
 
-### What to send your friends
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+.\.venv\Scripts\python.exe -m wattoptima_collector --full-session
+```
 
-Send the pilot ZIP containing the Python wheel and this README. Ask each participant to send back the single CSV from their session.
+Install Python 3.13 for your PC's architecture if the `py` command is unavailable. If you already have a compatible Python on PATH, use `python -m venv .venv` for the first line. [Python for Windows](https://www.python.org/downloads/windows/)
 
-> Could you run one ZIP benchmark session on your laptop for my WattOptima project? Unzip the package, follow the “For participants” commands for your OS, and click **Run Benchmark** once. When it finishes, use **Open Results Folder** to review the CSV shown in the app, then send me that one file. The app uses built-in sample files and keeps the results on your laptop until you share them.
+### Results and optional desktop app
 
-### If the desktop window does not open
+Wait for the terminal to print your `wattoptima-<session_id>.csv` path. The default folder is **WattOptima-Benchmark-Results** inside your home folder. Review the 36 data rows and send the exact CSV manually.
 
-Check Tkinter by running the launch command with `-m tkinter` in place of `-m wattoptima_collector.ui`. It should open a small demo window.
+To open the existing desktop app, use `.venv/bin/python -m wattoptima_collector.ui` on macOS or Linux or `.\.venv\Scripts\python.exe -m wattoptima_collector.ui` in Windows PowerShell. Click **Run Benchmark** once, then use **Open Results Folder**. The desktop app requires Tkinter and a display. Run the same Python with `-m tkinter` to check Tk, install `python3-tk` on Debian or Ubuntu or `python3-tkinter` on Fedora if needed. On Windows, enable Tcl/Tk in the Python installer. On macOS, use a Tk-enabled Python.org install or a matching Homebrew Python Tk package.
 
-- On macOS, use the [python.org installer](https://www.python.org/downloads/macos/) or install the Homebrew `python-tk@<version>` formula that matches your Python. Create the virtual environment with the Tk-enabled interpreter. For a python.org Python 3.13 install, the interpreter is `/Library/Frameworks/Python.framework/Versions/3.13/bin/python3`.
-- On Windows, enable **Tcl/Tk and IDLE** in the [python.org installer](https://www.python.org/downloads/windows/).
-- On Debian or Ubuntu, run `sudo apt install python3-venv python3-tk`. On Fedora, run `sudo dnf install python3-tkinter`. Use the Python interpreter that matches the installed Tk package.
+> Could you run one WattOptima benchmark session on your laptop? Download the collector, use the commands above for your OS, and send me the one CSV path printed at the end. The app uses built-in files and keeps your results local until you share them.
 
 ## CLI and tests
 
-For a source checkout, create the virtual environment using the same platform commands above and install with `.venv/bin/python -m pip install .` on macOS or Linux, or `.\.venv\Scripts\python.exe -m pip install .` in PowerShell.
+Run `python -m wattoptima_collector --help` using the virtual environment interpreter to see the command options. Add `--no-energy` to skip energy collection, use `--suite` for the nine legacy baselines or `--input-bytes N` for a single custom size. Use `--output-dir PATH` to select an export folder and Ctrl+C to stop and save results.
 
-| Task | macOS or Linux | Windows PowerShell |
-|---|---|---|
-| Run one 25 MB benchmark | `.venv/bin/python -m wattoptima_collector` | `.\.venv\Scripts\python.exe -m wattoptima_collector` |
-| Run all 36 participant tests | `.venv/bin/python -m wattoptima_collector --full-session` | `.\.venv\Scripts\python.exe -m wattoptima_collector --full-session` |
-| Run the nine generated baselines | `.venv/bin/python -m wattoptima_collector --suite` | `.\.venv\Scripts\python.exe -m wattoptima_collector --suite` |
-| Run the automated tests | `.venv/bin/python -m unittest discover -s tests -v` | `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` |
-
-For the CLI, use Ctrl+C to cancel and `--output-dir PATH` to choose another local results folder. Use `--input-bytes N` for a custom single run, such as a tiny installation check. A single run also uses the session CSV format. To skip the optional CPU energy batches in a full CLI session, add `--no-energy`.
-
-The display tests are opt-in. On a Mac with Tkinter and an active desktop, run `WATTOPTIMA_TEST_GUI=1 .venv/bin/python -m unittest discover -s tests -v`. Linux CI enables these tests under Xvfb.
+Run `.venv/bin/python -m unittest discover -s tests -v` on macOS or Linux. In PowerShell, use `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`. Desktop tests opt in with `WATTOPTIMA_TEST_GUI=1` on a macOS or Linux display. Run `python tests/native_smoke.py arm64` or `python tests/native_smoke.py x86_64` using the environment interpreter to verify a real complete session.
 
 ## Benchmark and dataset
 
@@ -63,19 +56,15 @@ The 36 result rows are collected sequentially in two groups.
 
 Wall time starts immediately before archive creation and stops after it closes. It includes streaming reads and writes. Input preparation, progress updates, archive verification, SHA-256 computation, energy batches, and CSV writes occur outside that interval. The collector compares the decompressed archive with the input before accepting each result. It writes UTF-8 CSV and appends each attempt before moving on.
 
-### CPU energy
+### Energy and schema version 4
 
-At the start of a full session, the app checks whether the macOS kernel can report CPU energy attributed to its own process. Supported Apple Silicon Macs use `proc_pid_rusage(RUSAGE_INFO_V6)` with standard user permissions. The counter covers CPU work attributed to the collector process across its threads. The measurement scope is `collector_process_cpu`.
+The collector records process CPU energy on supported Apple Silicon Macs and package CPU energy from readable Linux RAPL counters. Unsupported or inaccessible counters leave energy blank with a reason. The average joules per compression comes from a separate batch. Each batch has its own source, scope, ID, operation count and duration.
 
-After the 36 timing runs, the app measures one batch per successful configuration and observed power profile. It repeats identical compressions for at least one second and at least two completed operations. It reads the counter before and after the batch and converts the positive difference from nanojoules to joules. Each successful row for that configuration shares the average joules per operation and the batch ID. For energy analysis, count each distinct `energy_batch_id` once.
+Schema v4 appends collector version, OS release/version, native architecture, CPU manufacturer, physical cores, pre-run CPU utilization, available CPU temperature, battery charge/state, plug status, and JSON reasons for missing hardware. It preserves the version 3 prefix and units. The validator accepts original v2, v3 and v4 files and checks for duplicate IDs, invalid observations, and complete sessions.
 
-The original per-run timings stay in the CSV. Unsupported systems, failed readings, cancelled batches, and power-profile changes leave energy fields empty and record a reason. Battery or AC source and available power mode are recorded per run. Windows built-in plans are labeled as plans. `unknown` indicates unavailable power metadata.
+[Compatibility matrix, energy scope, and CSV migration](docs/platform-compatibility.md)
 
-[Apple XNU CPU energy accounting](https://github.com/apple-oss-distributions/xnu/blob/main/doc/observability/recount.md)
-
-### CSV schema version 3
-
-Version 3 keeps the version 2 column order and meanings at the start of each row, then appends the fields below.
+### CSV version 3 columns retained by version 4
 
 | Field | Meaning and unit | Dataset role |
 |---|---|---|
@@ -113,13 +102,13 @@ Version 3 keeps the version 2 column order and meanings at the start of each row
 | `energy_status` | `batch_estimate` or `unavailable` | Measurement metadata |
 | `energy_reason` | Reason for unavailable energy | Measurement metadata |
 | `measurement_source` | Energy counter identifier when detected | Measurement metadata |
-| `measurement_scope` | `collector_process_cpu` when the counter is detected | Measurement metadata |
+| `measurement_scope` | `collector_process_cpu` or `cpu_package` when known | Measurement metadata |
 | `energy_batch_id` | UUID shared by rows using the same batch estimate | Batch identifier |
 | `energy_batch_seconds` | Elapsed batch duration in seconds | Batch observation |
 | `energy_batch_operations` | Number of completed compressions in that batch | Batch observation |
-| `energy_batch_joules` | Total CPU joules attributed to the batch | Batch observation |
+| `energy_batch_joules` | Total joules in the selected measurement scope | Batch observation |
 
-Use `runtime_seconds` from `succeeded` rows for runtime prediction. Workload settings, hardware, and system/software versions are available before a run. Process CPU time, output size, and any future observed memory usage are post-run observations. This release records total RAM and process CPU energy where supported. Peak process memory and whole-laptop energy are outside the measurement scope. Unavailable values are empty. Failed and cancelled rows leave the timing and output fields empty.
+Use `runtime_seconds` from `succeeded` rows for runtime prediction. Workload settings, hardware, and system/software versions are available before a run. Process CPU time, output size, and any future observed memory usage are post-run observations. This release records total RAM and scoped CPU energy where supported. Peak process memory and whole-laptop energy are outside the measurement scope. Unavailable values are empty. Failed and cancelled rows leave the timing and output fields empty.
 
 ## Data privacy
 
@@ -127,10 +116,7 @@ Participation is voluntary. The collector generates its own input and keeps the 
 
 ## Pilot verification
 
-- **Verified locally** on an Apple M3 Mac with Python 3.13 and native Tk. The CLI and desktop launched complete 36-row sessions using the local app package.
-- **Cross-platform verification for v0.2.0** still needs Windows and Linux machines. The existing CI matrix is configured to test macOS, Windows, and Linux.
-
-For the pilot, ask each friend to complete one session and locate its CSV. Check for matching headers, 9 baseline rows, 27 file-level rows, one session ID per file, and a different device ID per laptop.
+See the [platform audit](docs/platform-compatibility.md) for the current verification evidence, supported energy scopes, and data quality guidance.
 
 ## Roadmap
 
@@ -140,7 +126,7 @@ For the pilot, ask each friend to complete one session and locate its CSV. Check
 - [x] Cross-platform CI and participant instructions
 - [ ] Two-laptop pilot and participant data collection
 - [ ] Cross-platform standalone application packaging
-- [x] CPU energy batches on supported Apple Silicon Macs
+- [x] Scoped CPU energy with Apple Silicon and Linux RAPL adapters
 - [ ] Peak process memory and whole-device energy measurements
 - [ ] Dataset preparation and WattOptima integration
 

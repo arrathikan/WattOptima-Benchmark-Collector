@@ -1,4 +1,4 @@
-"""Read the Apple Silicon process CPU energy counter and measure ZIP batches."""
+"""Select a local energy counter and measure ZIP batches in its declared scope."""
 
 import ctypes
 import hashlib
@@ -18,6 +18,7 @@ from wattoptima_collector.benchmarks.zip_compression import (
     compress_archive,
     verify_archive,
 )
+from wattoptima_collector.collectors import rapl
 from wattoptima_collector.schemas.attempt import Energy
 
 
@@ -59,20 +60,29 @@ def macos_counter() -> Callable[[], int]:
 
 @dataclass(frozen=True)
 class EnergySupport:
-    read_nj: Callable[[], int] | None
+    read_nj: Callable[[], int | tuple[int, ...]] | None
     reason: str
+    source: str | None = None
+    scope: str | None = None
 
     def unavailable(self, reason: str | None = None) -> Energy:
         return Energy(
             energy_reason=reason or self.reason,
-            measurement_source=ENERGY_SOURCE if self.read_nj is not None else None,
-            measurement_scope=ENERGY_SCOPE if self.read_nj is not None else None,
+            measurement_source=self.source,
+            measurement_scope=self.scope,
         )
 
 
 def detect_energy_support() -> EnergySupport:
-    if sys.platform != "darwin" or platform.machine() != "arm64":
+    if sys.platform == "linux":
+        read_rapl, reason = rapl.detect()
+        return EnergySupport(read_rapl, reason, rapl.SOURCE, rapl.SCOPE)
+    if sys.platform == "win32":
+        return EnergySupport(None, "windows_no_portable_energy_counter")
+    if sys.platform != "darwin":
         return EnergySupport(None, "platform_unsupported")
+    if platform.machine() != "arm64":
+        return EnergySupport(None, "macos_requires_native_apple_silicon")
     try:
         read = macos_counter()
         before = read()
@@ -82,24 +92,40 @@ def detect_energy_support() -> EnergySupport:
             pool.submit(hashlib.pbkdf2_hmac, "sha256", b"wattoptima", b"counter", 100_000).result()
         after = read()
     except AttributeError:
-        return EnergySupport(None, "counter_unsupported")
+        return EnergySupport(None, "counter_unsupported", ENERGY_SOURCE, ENERGY_SCOPE)
     except PermissionError:
-        return EnergySupport(None, "counter_permission_denied")
+        return EnergySupport(None, "counter_permission_denied", ENERGY_SOURCE, ENERGY_SCOPE)
     except OSError:
-        return EnergySupport(None, "counter_unreadable")
+        return EnergySupport(None, "counter_unreadable", ENERGY_SOURCE, ENERGY_SCOPE)
     if after <= before:
-        return EnergySupport(None, "counter_did_not_advance")
-    return EnergySupport(read, "batch_not_completed")
+        return EnergySupport(None, "counter_did_not_advance", ENERGY_SOURCE, ENERGY_SCOPE)
+    return EnergySupport(read, "batch_not_completed", ENERGY_SOURCE, ENERGY_SCOPE)
 
 
 def measure_batch(
-    read_nj: Callable[[], int],
+    support: EnergySupport,
     source: Path,
     archive: Path,
     input_bytes: int,
     level: int,
     cancel: Event,
 ) -> Energy:
+    read_nj = support.read_nj
+    if read_nj is None:
+        raise EnergyUnavailable(support.reason)
+
+    def read_domains() -> tuple[int, ...]:
+        try:
+            values = read_nj()
+        except PermissionError as exc:
+            raise EnergyUnavailable("counter_permission_denied") from exc
+        except (OSError, ValueError) as exc:
+            raise EnergyUnavailable("counter_unreadable") from exc
+        domains = (values,) if isinstance(values, int) else values
+        if not domains or any(value < 0 for value in domains):
+            raise EnergyUnavailable("counter_unreadable")
+        return domains
+
     def compress_repeatedly() -> int:
         deadline = perf_counter() + MIN_BATCH_SECONDS
         operations = 0
@@ -109,18 +135,19 @@ def measure_batch(
             operations += 1
         return operations
 
-    try:
-        initial_nj = read_nj()
-    except OSError as exc:
-        raise EnergyUnavailable("counter_unreadable") from exc
+    initial = read_domains()
     started = perf_counter()
     with ThreadPoolExecutor(max_workers=1) as pool:
         operations = pool.submit(compress_repeatedly).result()
     seconds = perf_counter() - started
-    try:
-        delta_nj = read_nj() - initial_nj
-    except OSError as exc:
-        raise EnergyUnavailable("counter_unreadable") from exc
+    final = read_domains()
+    if len(initial) != len(final):
+        raise EnergyUnavailable("counter_domains_changed")
+    deltas = [after - before for before, after in zip(initial, final, strict=True)]
+    # A decrease could be a wrap or an external reset. Discard the batch.
+    if any(delta < 0 for delta in deltas):
+        raise EnergyUnavailable("counter_reset_or_wrap")
+    delta_nj = sum(deltas)
     if delta_nj <= 0:
         raise EnergyUnavailable("counter_did_not_advance")
 
@@ -131,8 +158,8 @@ def measure_batch(
         energy_joules=joules / operations,
         energy_status="batch_estimate",
         energy_reason=None,
-        measurement_source=ENERGY_SOURCE,
-        measurement_scope=ENERGY_SCOPE,
+        measurement_source=support.source,
+        measurement_scope=support.scope,
         energy_batch_id=uuid4(),
         energy_batch_seconds=seconds,
         energy_batch_operations=operations,
